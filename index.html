@@ -10248,9 +10248,9 @@ RTS.Game = {
 /* === ZERO-DEPENDENCY MQTT 3.1.1 OVER WSS CLIENT (Multi-Broker Failover for 4G/5G/Wi-Fi/PC) === */
 RTS.MqttClient = {
   BROKERS: [
+    'wss://mqtt.eclipseprojects.io:443/mqtt',
     'wss://broker.emqx.io:8084/mqtt',
-    'wss://broker.hivemq.com:8884/mqtt',
-    'wss://test.mosquitto.org:8081/mqtt'
+    'wss://broker.hivemq.com:8884/mqtt'
   ],
   _enc: new TextEncoder(),
   _dec: new TextDecoder(),
@@ -10416,9 +10416,9 @@ RTS.Online = {
     if (this.role === 'host') {
       const hostId = this.peerId || `cda_h_${this.roomCode}_${Math.random().toString(36).slice(2, 6)}`;
       this.setStatus(`⏳ Reconectando sala AZ-${this.roomCode}...`, '');
-      this.connectBroker(this.roomCode, hostId, () => {
+      this.connectBroker(this.roomCode.slice(-3), hostId, () => {
         this.syncLobbyToGuests();
-      }, this._brokerIdx || 0);
+      }, this._brokerIdx || 0, true);
     } else if (this.role === 'guest') {
       this.joinRoom(this.roomCode);
     }
@@ -10502,12 +10502,13 @@ RTS.Online = {
     this.renderLobbyList();
     this.broadcast({ t: 'lobby', players, maxPlayers: this.MAX_PLAYERS });
     const count = players.length;
+    const sTag = `S${(this._brokerIdx || 0) + 1}`;
     const startBtn = document.getElementById('btn-start-game');
     if (count >= 2) {
-      this.setStatus(`🟢 Sala AZ-${this.roomCode}: ${count}/${this.MAX_PLAYERS} jugadores listos. ¡Puedes iniciar o esperar más amigos!`, 'ready');
+      this.setStatus(`🟢 Sala AZ-${this.roomCode} (${sTag}): ${count}/${this.MAX_PLAYERS} jugadores listos. ¡Puedes iniciar!`, 'ready');
       if (startBtn) startBtn.textContent = `⚔️ Iniciar Batalla (${count}/${this.MAX_PLAYERS})`;
     } else {
-      this.setStatus(`✅ Sala lista: AZ-${this.roomCode} (1/${this.MAX_PLAYERS}) — Comparte el código con hasta 5 amigos.`, 'ready');
+      this.setStatus(`✅ Sala lista: AZ-${this.roomCode} (${sTag} · 1/${this.MAX_PLAYERS}) — Pasa el código a tus amigos.`, 'ready');
       if (startBtn) startBtn.textContent = '⏳ Esperando Amigos...';
     }
     this.updateTopPill(count >= 2);
@@ -10570,11 +10571,10 @@ RTS.Online = {
     this._publishRoom({ from: this.peerId, to: 'host', t: 'cmd', ...cmdObj });
   },
 
-  connectBroker(roomCode, peerId, onReady, brokerIndex = 0) {
+  connectBroker(roomSuffixOrCode, peerId, onReady, brokerIndex = 0, pinnedBroker = false) {
     this.cleanup();
     this.peerId = peerId;
     this._brokerIdx = brokerIndex;
-    this._roomTopic = `cronicas-azeroth/v2/room/AZ-${roomCode}`;
     const brokers = RTS.MqttClient.BROKERS;
     if (brokerIndex >= brokers.length) {
       this.setStatus('❌ No se pudo conectar con ningún servidor online. Revisa tu conexión a internet.', 'error');
@@ -10586,11 +10586,11 @@ RTS.Online = {
     const tryNextBroker = () => {
       if (settled) return;
       settled = true;
-      if (brokerIndex + 1 < brokers.length) {
-        this.setStatus(`⏳ Probando servidor alternativo (${brokerIndex + 2}/${brokers.length})...`, '');
-        this.connectBroker(roomCode, peerId, onReady, brokerIndex + 1);
+      if (!pinnedBroker && brokerIndex + 1 < brokers.length) {
+        this.setStatus(`⏳ Probando servidor S${brokerIndex + 2}/${brokers.length}...`, '');
+        this.connectBroker(roomSuffixOrCode, peerId, onReady, brokerIndex + 1, false);
       } else {
-        this.setStatus('❌ No se pudo conectar con los servidores online. Verifica tu internet.', 'error');
+        this.setStatus(`❌ No se pudo conectar al servidor S${brokerIndex + 1}. Verifica tu internet o intenta crear otra sala.`, 'error');
       }
     };
 
@@ -10619,8 +10619,13 @@ RTS.Online = {
       }
     };
 
-    ws.onmessage = (ev) => {
-      const chunk = new Uint8Array(ev.data);
+    ws.onmessage = async (ev) => {
+      let rawBuf = ev.data;
+      if (typeof Blob !== 'undefined' && rawBuf instanceof Blob) {
+        try { rawBuf = await rawBuf.arrayBuffer(); } catch (_) { return; }
+      }
+      if (!(rawBuf instanceof ArrayBuffer)) return;
+      const chunk = new Uint8Array(rawBuf);
       const merged = new Uint8Array(this._rxBuf.length + chunk.length);
       merged.set(this._rxBuf, 0);
       merged.set(chunk, this._rxBuf.length);
@@ -10631,6 +10636,16 @@ RTS.Online = {
             settled = true;
             this._connectedToBroker = true;
             if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
+            // Finalize room code with exact broker digit (1, 2, or 3) so host and guest ALWAYS hit the same server!
+            if (this.role === 'host') {
+              const suffix3 = String(roomSuffixOrCode).slice(-3);
+              this.roomCode = `${brokerIndex + 1}${suffix3}`;
+              const codeEl = document.getElementById('online-room-code');
+              if (codeEl) codeEl.textContent = `AZ-${this.roomCode}`;
+            } else {
+              this.roomCode = String(roomSuffixOrCode);
+            }
+            this._roomTopic = `cronicas-azeroth/v3/room/AZ-${this.roomCode}`;
             ws.send(RTS.MqttClient.buildSubscribe(this._roomTopic, 1));
             this.hbTimer = setInterval(() => {
               if (ws.readyState === WebSocket.OPEN) {
@@ -10670,30 +10685,37 @@ RTS.Online = {
   createRoom() {
     this.role = 'host';
     this.myTeam = 'player';
-    this.roomCode = String(1000 + Math.floor(Math.random() * 9000));
+    const suffix3 = String(100 + Math.floor(Math.random() * 900));
+    this.roomCode = `1${suffix3}`;
     const codeEl = document.getElementById('online-room-code');
-    if (codeEl) codeEl.textContent = `AZ-${this.roomCode}`;
-    this.setStatus('⏳ Creando sala online (hasta 6 jugadores)...', '');
-    const hostId = `cda_h_${this.roomCode}_${Math.random().toString(36).slice(2, 6)}`;
-    this.connectBroker(this.roomCode, hostId, () => {
+    if (codeEl) codeEl.textContent = '----';
+    this.setStatus('⏳ Creando sala online (conectando a S1)...', '');
+    const hostId = `cda_h_${suffix3}_${Math.random().toString(36).slice(2, 6)}`;
+    this.connectBroker(suffix3, hostId, () => {
       this.syncLobbyToGuests();
-    }, 0);
+    }, 0, false);
   },
 
   joinRoom(rawInput) {
     const digits = String(rawInput || '').replace(/[^0-9]/g, '').slice(0, 4);
     if (digits.length < 4) {
-      this.setStatus('⚠️ Ingresa el código de 4 dígitos de la sala (ej: 4829).', 'error');
+      this.setStatus('⚠️ Ingresa el código de 4 dígitos de la sala (ej: 1482).', 'error');
       return;
     }
     this.role = 'guest';
     this.myTeam = 'enemy1';
     this.roomCode = digits;
     this.guestJoined = false;
+    // 1st digit encodes the exact broker (1 -> S1, 2 -> S2, 3 -> S3)
+    const firstDigit = Number(digits[0]);
+    const targetBrokerIdx = (firstDigit >= 1 && firstDigit <= RTS.MqttClient.BROKERS.length) ? (firstDigit - 1) : 0;
+    const pinned = firstDigit >= 1 && firstDigit <= RTS.MqttClient.BROKERS.length;
+    const sTag = `S${targetBrokerIdx + 1}`;
     const guestId = `cda_g_${digits}_${Math.random().toString(36).slice(2, 7)}`;
-    this.setStatus(`⏳ Conectando con sala AZ-${digits}...`, '');
+    this.setStatus(`⏳ Conectando a ${sTag} · Sala AZ-${digits}...`, '');
 
     this.connectBroker(digits, guestId, () => {
+      this.setStatus(`⏳ Buscando anfitrión en sala AZ-${digits} (${sTag})...`, '');
       const empId = this.game ? (this.game.selectedEmpireId || 'inca') : 'inca';
       const sendHello = () => {
         if (this.guestJoined) {
@@ -10704,16 +10726,16 @@ RTS.Online = {
           this._publishRoom({ from: this.peerId, to: 'host', t: 'hello', empireId: empId });
         }
       };
-      setTimeout(sendHello, 200);
+      setTimeout(sendHello, 250);
       this._helloTimer = setInterval(sendHello, 1500);
 
       this._connectTimeout = setTimeout(() => {
         if (this._helloTimer) { clearInterval(this._helloTimer); this._helloTimer = null; }
         if (!this.guestJoined) {
-          this.setStatus(`❌ No se encontró al anfitrión en sala AZ-${digits}. Verifica que ambos tengan la versión nueva y la sala abierta.`, 'error');
+          this.setStatus(`❌ No se encontró al anfitrión en AZ-${digits} (${sTag}). Verifica que ambos tengan la versión nueva.`, 'error');
         }
       }, 15000);
-    }, 0);
+    }, targetBrokerIdx, pinned);
   },
 
   allocateFreeTeam() {
