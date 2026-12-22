@@ -10400,7 +10400,28 @@ RTS.Online = {
         if (e.key === 'Enter') this.joinRoom(joinInput.value);
       });
     }
+    // Auto-reconnect room if Android/iOS suspended WebSocket while user switched to WhatsApp to share code
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.role && this.roomCode) {
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          this.reconnectCurrentRoom();
+        }
+      }
+    });
     this.renderLobbyList();
+  },
+
+  reconnectCurrentRoom() {
+    if (!this.role || !this.roomCode) return;
+    if (this.role === 'host') {
+      const hostId = this.peerId || `cda_h_${this.roomCode}_${Math.random().toString(36).slice(2, 6)}`;
+      this.setStatus(`⏳ Reconectando sala AZ-${this.roomCode}...`, '');
+      this.connectBroker(this.roomCode, hostId, () => {
+        this.syncLobbyToGuests();
+      }, this._brokerIdx || 0);
+    } else if (this.role === 'guest') {
+      this.joinRoom(this.roomCode);
+    }
   },
 
   isPeerReachable(p) {
@@ -10510,6 +10531,7 @@ RTS.Online = {
   cleanup() {
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
+    if (this._helloTimer) { clearInterval(this._helloTimer); this._helloTimer = null; }
     if (this.ws) {
       try {
         this.ws.onopen = null;
@@ -10674,19 +10696,23 @@ RTS.Online = {
     this.connectBroker(digits, guestId, () => {
       const empId = this.game ? (this.game.selectedEmpireId || 'inca') : 'inca';
       const sendHello = () => {
-        if (!this.guestJoined && this._connectedToBroker) {
+        if (this.guestJoined) {
+          if (this._helloTimer) { clearInterval(this._helloTimer); this._helloTimer = null; }
+          return;
+        }
+        if (this._connectedToBroker) {
           this._publishRoom({ from: this.peerId, to: 'host', t: 'hello', empireId: empId });
         }
       };
-      // Send hello immediately + retry once at 1.2s in case subscribe was still settling
-      setTimeout(sendHello, 150);
-      setTimeout(sendHello, 1200);
+      setTimeout(sendHello, 200);
+      this._helloTimer = setInterval(sendHello, 1500);
 
       this._connectTimeout = setTimeout(() => {
+        if (this._helloTimer) { clearInterval(this._helloTimer); this._helloTimer = null; }
         if (!this.guestJoined) {
-          this.setStatus(`❌ No se encontró al anfitrión en sala AZ-${digits}. Verifica el código o que la sala esté abierta.`, 'error');
+          this.setStatus(`❌ No se encontró al anfitrión en sala AZ-${digits}. Verifica que ambos tengan la versión nueva y la sala abierta.`, 'error');
         }
-      }, 7500);
+      }, 15000);
     }, 0);
   },
 
