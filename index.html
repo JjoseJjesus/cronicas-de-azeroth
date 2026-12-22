@@ -10245,44 +10245,127 @@ RTS.Game = {
   }
 };
 
-/* === ONLINE MULTIPLAYER WITH UP TO 6 FRIENDS (Instant WSS Relay + Automatic WebRTC P2P Upgrade) === */
+/* === ZERO-DEPENDENCY MQTT 3.1.1 OVER WSS CLIENT (Multi-Broker Failover for 4G/5G/Wi-Fi/PC) === */
+RTS.MqttClient = {
+  BROKERS: [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt'
+  ],
+  _enc: new TextEncoder(),
+  _dec: new TextDecoder(),
+
+  encodeVarInt(n) {
+    const out = [];
+    do {
+      let b = n % 128;
+      n = Math.floor(n / 128);
+      if (n > 0) b |= 0x80;
+      out.push(b);
+    } while (n > 0);
+    return out;
+  },
+
+  encodeStr(str) {
+    const bytes = this._enc.encode(str);
+    const out = new Uint8Array(2 + bytes.length);
+    out[0] = (bytes.length >> 8) & 0xFF;
+    out[1] = bytes.length & 0xFF;
+    out.set(bytes, 2);
+    return out;
+  },
+
+  buildPacket(headerByte, parts) {
+    let bodyLen = 0;
+    for (const p of parts) bodyLen += p.length;
+    const varLen = this.encodeVarInt(bodyLen);
+    const pkt = new Uint8Array(1 + varLen.length + bodyLen);
+    pkt[0] = headerByte;
+    for (let i = 0; i < varLen.length; i++) pkt[1 + i] = varLen[i];
+    let off = 1 + varLen.length;
+    for (const p of parts) {
+      pkt.set(p, off);
+      off += p.length;
+    }
+    return pkt;
+  },
+
+  buildConnect(clientId) {
+    const vh = new Uint8Array([0x00, 0x04, 0x4D, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x1E]);
+    return this.buildPacket(0x10, [vh, this.encodeStr(clientId)]);
+  },
+
+  buildSubscribe(topic, pktId = 1) {
+    const vh = new Uint8Array([(pktId >> 8) & 0xFF, pktId & 0xFF]);
+    const qos = new Uint8Array([0x00]);
+    return this.buildPacket(0x82, [vh, this.encodeStr(topic), qos]);
+  },
+
+  buildPublish(topic, payloadStr) {
+    const payload = this._enc.encode(payloadStr);
+    return this.buildPacket(0x30, [this.encodeStr(topic), payload]);
+  },
+
+  buildPing() {
+    return new Uint8Array([0xC0, 0x00]);
+  },
+
+  parsePackets(buf, onConnAck, onPublish) {
+    let off = 0;
+    while (off + 2 <= buf.length) {
+      const hdr = buf[off];
+      const pktType = hdr & 0xF0;
+      let mult = 1;
+      let remLen = 0;
+      let pos = off + 1;
+      let completeLen = false;
+      while (pos < buf.length) {
+        const b = buf[pos++];
+        remLen += (b & 0x7F) * mult;
+        if ((b & 0x80) === 0) { completeLen = true; break; }
+        mult *= 128;
+        if (mult > 2097152) return new Uint8Array(0);
+      }
+      if (!completeLen || pos + remLen > buf.length) break;
+      const end = pos + remLen;
+      if (pktType === 0x20 && remLen >= 2) {
+        if (onConnAck) onConnAck(buf[pos + 1]);
+      } else if (pktType === 0x30 && remLen >= 2) {
+        const tLen = (buf[pos] << 8) | buf[pos + 1];
+        let pStart = pos + 2 + tLen;
+        if ((hdr & 0x06) !== 0) pStart += 2; // skip packet id for QoS > 0
+        if (pStart <= end && onPublish) {
+          const topic = this._dec.decode(buf.subarray(pos + 2, pos + 2 + tLen));
+          const text = this._dec.decode(buf.subarray(pStart, end));
+          onPublish(topic, text);
+        }
+      }
+      off = end;
+    }
+    return off < buf.length ? buf.slice(off) : new Uint8Array(0);
+  }
+};
+
+/* === ONLINE MULTIPLAYER WITH UP TO 6 FRIENDS (Multi-Broker MQTT-over-WSS — Works on 4G/5G/Wi-Fi/PC) === */
 RTS.Online = {
   MAX_PLAYERS: 6,
   GUEST_TEAMS: ['enemy1', 'enemy2', 'enemy3', 'enemy4', 'enemy5'],
   ws: null,
-  pc: null,          // Guest -> Host RTCPeerConnection
-  dc: null,          // Guest -> Host DataChannel
-  guestRelayReady: false,
-  peers: new Map(),  // Host -> Map<peerId, { peerId, pc, dc, team, empireId, connected, relayReady, _pendingCandidates }>
+  _rxBuf: new Uint8Array(0),
+  _brokerIdx: 0,
+  _roomTopic: null,
+  _connectedToBroker: false,
+  guestJoined: false,
+  peers: new Map(),  // Host -> Map<peerId, { peerId, team, empireId, lastSeen }>
   hbTimer: null,
   _connectTimeout: null,
   role: null,        // 'host' | 'guest'
   myTeam: 'player',  // 'player' on host; 'enemy1'..'enemy5' on guest
   roomCode: null,
   peerId: null,
-  remotePeerId: null,
-  connId: null,
   lobbyPlayers: [],
   _guestCentered: false,
-  _pendingCandidates: [],
   game: null,
-
-  ICE_SERVERS: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
-  ],
 
   init(game) {
     this.game = game;
@@ -10322,17 +10405,12 @@ RTS.Online = {
 
   isPeerReachable(p) {
     if (!p) return false;
-    const dcOpen = !!(p.dc && p.dc.readyState === 'open');
-    const relayOpen = !!(p.relayReady && this.ws && this.ws.readyState === WebSocket.OPEN);
-    return dcOpen || relayOpen;
+    return !!(this._connectedToBroker && this.ws && this.ws.readyState === WebSocket.OPEN);
   },
 
   getConnectedPeers() {
-    const out = [];
-    for (const p of this.peers.values()) {
-      if (this.isPeerReachable(p)) out.push(p);
-    }
-    return out;
+    if (!this._connectedToBroker) return [];
+    return [...this.peers.values()];
   },
 
   getPlayerCount() {
@@ -10342,10 +10420,9 @@ RTS.Online = {
   },
 
   isConnected() {
-    if (this.role === 'host') return this.getConnectedPeers().length > 0;
-    const dcOpen = !!(this.dc && this.dc.readyState === 'open');
-    const relayOpen = !!(this.guestRelayReady && this.ws && this.ws.readyState === WebSocket.OPEN);
-    return dcOpen || relayOpen;
+    if (!this._connectedToBroker || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (this.role === 'host') return this.peers.size > 0;
+    return !!this.guestJoined;
   },
 
   setStatus(text, cls = '') {
@@ -10391,7 +10468,7 @@ RTS.Online = {
     const hostEmp = this.game ? (this.game.selectedEmpireId || 'inca') : 'inca';
     const arr = [{ team: 'player', empireId: hostEmp }];
     for (const team of this.GUEST_TEAMS) {
-      const peer = [...this.peers.values()].find(p => p.team === team && this.isPeerReachable(p));
+      const peer = [...this.peers.values()].find(p => p.team === team);
       if (peer) arr.push({ team: peer.team, empireId: peer.empireId || 'aztec' });
     }
     return arr;
@@ -10433,134 +10510,138 @@ RTS.Online = {
   cleanup() {
     if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
     if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
-    if (this.dc) { try { this.dc.close(); } catch (_) {} this.dc = null; }
-    if (this.pc) { try { this.pc.close(); } catch (_) {} this.pc = null; }
-    this.guestRelayReady = false;
-    for (const p of this.peers.values()) {
-      if (p.dc) { try { p.dc.close(); } catch (_) {} }
-      if (p.pc) { try { p.pc.close(); } catch (_) {} }
+    if (this.ws) {
+      try {
+        this.ws.onopen = null;
+        this.ws.onmessage = null;
+        this.ws.onerror = null;
+        this.ws.onclose = null;
+        this.ws.close();
+      } catch (_) {}
+      this.ws = null;
     }
+    this._rxBuf = new Uint8Array(0);
+    this._connectedToBroker = false;
+    this.guestJoined = false;
     this.peers.clear();
-    if (this.ws) { try { this.ws.close(); } catch (_) {} this.ws = null; }
-    this._pendingCandidates = [];
-    this.remotePeerId = null;
-    this.connId = null;
     this.lobbyPlayers = [];
   },
 
-  sendSignal(obj) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      try { this.ws.send(JSON.stringify(obj)); } catch (_) {}
-    }
-  },
-
-  sendRelay(dstPeerId, gameObj) {
-    if (!dstPeerId) return;
-    this.sendSignal({
-      type: 'CANDIDATE',
-      dst: dstPeerId,
-      payload: {
-        type: 'relay',
-        msg: gameObj
-      }
-    });
+  _publishRoom(obj) {
+    if (!this._connectedToBroker || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this._roomTopic) return;
+    try {
+      const pkt = RTS.MqttClient.buildPublish(this._roomTopic, JSON.stringify(obj));
+      this.ws.send(pkt);
+    } catch (_) {}
   },
 
   sendToPeer(peerEntry, obj) {
     if (!peerEntry) return;
-    if (peerEntry.dc && peerEntry.dc.readyState === 'open') {
-      try { peerEntry.dc.send(JSON.stringify(obj)); return; } catch (_) {}
-    }
-    if (peerEntry.relayReady) {
-      this.sendRelay(peerEntry.peerId, obj);
-    }
-  },
-
-  sendToChannel(dc, obj) {
-    if (dc && dc.readyState === 'open') {
-      try { dc.send(JSON.stringify(obj)); return true; } catch (_) {}
-    }
-    return false;
-  },
-
-  send(obj) {
-    if (this.role === 'host') {
-      this.broadcast(obj);
-    } else {
-      if (!this.sendToChannel(this.dc, obj) && this.remotePeerId) {
-        this.sendRelay(this.remotePeerId, obj);
-      }
-    }
+    this._publishRoom({ from: this.peerId, to: peerEntry.peerId, ...obj });
   },
 
   broadcast(obj) {
-    const raw = JSON.stringify(obj);
-    for (const p of this.peers.values()) {
-      if (p.dc && p.dc.readyState === 'open') {
-        try { p.dc.send(raw); continue; } catch (_) {}
-      }
-      if (p.relayReady) {
-        this.sendRelay(p.peerId, obj);
-      }
-    }
+    this._publishRoom({ from: this.peerId, to: 'all', ...obj });
   },
 
   sendCmd(cmdObj) {
-    const payload = { t: 'cmd', ...cmdObj };
-    if (!this.sendToChannel(this.dc, payload) && this.remotePeerId) {
-      this.sendRelay(this.remotePeerId, payload);
-    }
+    this._publishRoom({ from: this.peerId, to: 'host', t: 'cmd', ...cmdObj });
   },
 
-  openSignaling(peerId, onOpen) {
+  connectBroker(roomCode, peerId, onReady, brokerIndex = 0) {
     this.cleanup();
     this.peerId = peerId;
-    const token = Math.random().toString(36).slice(2, 12);
-    const url = `wss://0.peerjs.com/peerjs?key=peerjs&id=${encodeURIComponent(peerId)}&token=${token}`;
-    const ws = new WebSocket(url);
+    this._brokerIdx = brokerIndex;
+    this._roomTopic = `cronicas-azeroth/v2/room/AZ-${roomCode}`;
+    const brokers = RTS.MqttClient.BROKERS;
+    if (brokerIndex >= brokers.length) {
+      this.setStatus('❌ No se pudo conectar con ningún servidor online. Revisa tu conexión a internet.', 'error');
+      return;
+    }
+
+    const url = brokers[brokerIndex];
+    let settled = false;
+    const tryNextBroker = () => {
+      if (settled) return;
+      settled = true;
+      if (brokerIndex + 1 < brokers.length) {
+        this.setStatus(`⏳ Probando servidor alternativo (${brokerIndex + 2}/${brokers.length})...`, '');
+        this.connectBroker(roomCode, peerId, onReady, brokerIndex + 1);
+      } else {
+        this.setStatus('❌ No se pudo conectar con los servidores online. Verifica tu internet.', 'error');
+      }
+    };
+
+    let ws;
+    try {
+      ws = new WebSocket(url, 'mqtt');
+      ws.binaryType = 'arraybuffer';
+    } catch (_) {
+      tryNextBroker();
+      return;
+    }
     this.ws = ws;
 
     this._connectTimeout = setTimeout(() => {
-      if (ws.readyState !== WebSocket.OPEN) {
-        this.setStatus('⚠️ El servidor online tardó demasiado. Verifica tu internet e intenta de nuevo.', 'error');
+      if (!this._connectedToBroker) {
+        try { ws.close(); } catch (_) {}
+        tryNextBroker();
       }
-    }, 10000);
+    }, 4500);
 
     ws.onopen = () => {
-      this.hbTimer = setInterval(() => this.sendSignal({ type: 'HEARTBEAT' }), 12000);
+      try {
+        ws.send(RTS.MqttClient.buildConnect(peerId));
+      } catch (_) {
+        tryNextBroker();
+      }
     };
 
     ws.onmessage = (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch (_) { return; }
-      if (msg.type === 'OPEN') {
-        if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
-        if (onOpen) onOpen();
-      } else if (msg.type === 'OFFER') {
-        this.handleOffer(msg);
-      } else if (msg.type === 'ANSWER') {
-        this.handleAnswer(msg);
-      } else if (msg.type === 'CANDIDATE') {
-        this.handleCandidate(msg);
-      } else if (msg.type === 'ID-TAKEN') {
-        if (this.role === 'host') {
-          this.createRoom();
-        } else {
-          this.setStatus('Error de ID temporal. Intenta de nuevo.', 'error');
+      const chunk = new Uint8Array(ev.data);
+      const merged = new Uint8Array(this._rxBuf.length + chunk.length);
+      merged.set(this._rxBuf, 0);
+      merged.set(chunk, this._rxBuf.length);
+      this._rxBuf = RTS.MqttClient.parsePackets(
+        merged,
+        (returnCode) => {
+          if (returnCode === 0) {
+            settled = true;
+            this._connectedToBroker = true;
+            if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
+            ws.send(RTS.MqttClient.buildSubscribe(this._roomTopic, 1));
+            this.hbTimer = setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) {
+                try { ws.send(RTS.MqttClient.buildPing()); } catch (_) {}
+              }
+            }, 18000);
+            if (onReady) onReady();
+          } else {
+            tryNextBroker();
+          }
+        },
+        (_topic, text) => {
+          let msg;
+          try { msg = JSON.parse(text); } catch (_) { return; }
+          if (!msg || msg.from === this.peerId) return; // ignore own echo
+          this.handleRoomMessage(msg);
         }
-      } else if (msg.type === 'PEER-UNAVAILABLE') {
-        this.setStatus(`❌ No se encontró la sala AZ-${this.roomCode}. Verifica el código o que el anfitrión siga en la sala.`, 'error');
-      } else if (msg.type === 'ERROR') {
-        this.setStatus('⚠️ Error del servidor online. Intenta de nuevo.', 'error');
-      }
+      );
     };
 
     ws.onerror = () => {
-      this.setStatus('⚠️ No se pudo conectar al servidor online. Verifica tu internet.', 'error');
+      if (!this._connectedToBroker) tryNextBroker();
     };
 
     ws.onclose = () => {
       if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
+      if (!this._connectedToBroker) {
+        tryNextBroker();
+      } else {
+        this._connectedToBroker = false;
+        this.updateTopPill(false);
+        this.setStatus('🔴 Conexión cerrada con el servidor. Pulsa Crear o Unirse de nuevo.', 'error');
+      }
     };
   },
 
@@ -10571,9 +10652,10 @@ RTS.Online = {
     const codeEl = document.getElementById('online-room-code');
     if (codeEl) codeEl.textContent = `AZ-${this.roomCode}`;
     this.setStatus('⏳ Creando sala online (hasta 6 jugadores)...', '');
-    this.openSignaling(`cda-room-${this.roomCode}`, () => {
+    const hostId = `cda_h_${this.roomCode}_${Math.random().toString(36).slice(2, 6)}`;
+    this.connectBroker(this.roomCode, hostId, () => {
       this.syncLobbyToGuests();
-    });
+    }, 0);
   },
 
   joinRoom(rawInput) {
@@ -10585,47 +10667,27 @@ RTS.Online = {
     this.role = 'guest';
     this.myTeam = 'enemy1';
     this.roomCode = digits;
-    const hostPeerId = `cda-room-${digits}`;
-    const guestPeerId = `cda-guest-${Math.random().toString(36).slice(2, 9)}`;
+    this.guestJoined = false;
+    const guestId = `cda_g_${digits}_${Math.random().toString(36).slice(2, 7)}`;
     this.setStatus(`⏳ Conectando con sala AZ-${digits}...`, '');
 
-    this.openSignaling(guestPeerId, async () => {
-      this.remotePeerId = hostPeerId;
-      this.connId = `dc_${Date.now()}`;
+    this.connectBroker(digits, guestId, () => {
       const empId = this.game ? (this.game.selectedEmpireId || 'inca') : 'inca';
-
-      // 1) Instant WSS Relay join (works immediately on 4G/5G CGNAT, Wi-Fi, and PC!)
-      this.sendRelay(hostPeerId, { t: 'hello', empireId: empId });
-
-      // Timeout if host does not respond within 9 seconds
-      this._connectTimeout = setTimeout(() => {
-        if (!this.isConnected()) {
-          this.setStatus(`❌ No respondió la sala AZ-${digits}. Verifica que el anfitrión tenga la sala abierta.`, 'error');
+      const sendHello = () => {
+        if (!this.guestJoined && this._connectedToBroker) {
+          this._publishRoom({ from: this.peerId, to: 'host', t: 'hello', empireId: empId });
         }
-      }, 9000);
+      };
+      // Send hello immediately + retry once at 1.2s in case subscribe was still settling
+      setTimeout(sendHello, 150);
+      setTimeout(sendHello, 1200);
 
-      // 2) Parallel WebRTC P2P upgrade attempt (optional faster transport when NAT allows)
-      try {
-        const pc = this.createGuestPeerConnection(hostPeerId);
-        const dc = pc.createDataChannel('rts', { ordered: true });
-        this.bindGuestDataChannel(dc);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        this.sendSignal({
-          type: 'OFFER',
-          dst: hostPeerId,
-          payload: {
-            type: 'data',
-            connectionId: this.connId,
-            serialization: 'json',
-            reliable: true,
-            sdp: offer
-          }
-        });
-      } catch (_) {
-        // WSS Relay keeps the connection alive even if WebRTC is unavailable
-      }
-    });
+      this._connectTimeout = setTimeout(() => {
+        if (!this.guestJoined) {
+          this.setStatus(`❌ No se encontró al anfitrión en sala AZ-${digits}. Verifica el código o que la sala esté abierta.`, 'error');
+        }
+      }, 7500);
+    }, 0);
   },
 
   allocateFreeTeam() {
@@ -10646,223 +10708,28 @@ RTS.Online = {
     if (!assignedTeam) return null;
     entry = {
       peerId: srcPeerId,
-      connId: `dc_${Date.now()}`,
-      pc: null,
-      dc: null,
       team: assignedTeam,
       empireId: 'aztec',
-      connected: true,
-      relayReady: true,
-      _pendingCandidates: []
+      lastSeen: Date.now()
     };
     this.peers.set(srcPeerId, entry);
     return entry;
   },
 
-  createGuestPeerConnection(targetPeerId) {
-    const pc = new RTCPeerConnection({ iceServers: this.ICE_SERVERS });
-    this.pc = pc;
-    this._pendingCandidates = [];
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate) {
-        this.sendSignal({
-          type: 'CANDIDATE',
-          dst: targetPeerId,
-          payload: {
-            type: 'data',
-            connectionId: this.connId,
-            candidate: ev.candidate
-          }
-        });
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      if ((pc.connectionState === 'disconnected' || pc.connectionState === 'failed') && !this.guestRelayReady) {
-        this.updateTopPill(false);
-        if (this.game && this.game.running) {
-          this.game.showAlert('⚠️ Se perdió la conexión con la sala.', true);
-        }
-      }
-    };
-    return pc;
-  },
-
-  async handleOffer(msg) {
-    if (this.role !== 'host') return;
-    const src = msg.src;
-    const peerEntry = this.ensureHostPeerEntry(src);
-    if (!peerEntry) return;
-    try {
-      const connId = (msg.payload && msg.payload.connectionId) || peerEntry.connId;
-      peerEntry.connId = connId;
-      const pc = new RTCPeerConnection({ iceServers: this.ICE_SERVERS });
-      peerEntry.pc = pc;
-
-      pc.onicecandidate = (ev) => {
-        if (ev.candidate) {
-          this.sendSignal({
-            type: 'CANDIDATE',
-            dst: src,
-            payload: {
-              type: 'data',
-              connectionId: connId,
-              candidate: ev.candidate
-            }
-          });
-        }
-      };
-
-      pc.ondatachannel = (ev) => {
-        this.bindHostPeerDataChannel(peerEntry, ev.channel);
-      };
-
-      pc.onconnectionstatechange = () => {
-        if ((pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') && !peerEntry.relayReady) {
-          this.peers.delete(src);
-          this.syncLobbyToGuests();
-        }
-      };
-
-      await pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp));
-      for (const c of peerEntry._pendingCandidates) {
-        await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-      }
-      peerEntry._pendingCandidates = [];
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      this.sendSignal({
-        type: 'ANSWER',
-        dst: src,
-        payload: {
-          type: 'data',
-          connectionId: connId,
-          sdp: answer
-        }
-      });
-    } catch (_) {
-      // Relay transport remains active even if WebRTC offer fails
-    }
-  },
-
-  async handleAnswer(msg) {
-    if (this.role !== 'guest' || !this.pc || !msg.payload || !msg.payload.sdp) return;
-    try {
-      await this.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp));
-      for (const c of this._pendingCandidates) {
-        await this.pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
-      }
-      this._pendingCandidates = [];
-    } catch (_) {}
-  },
-
-  async handleCandidate(msg) {
-    // Check if this is an instant WSS Relay game message!
-    if (msg.payload && msg.payload.type === 'relay' && msg.payload.msg) {
-      this.handleRelayMessage(msg.src, msg.payload.msg);
-      return;
-    }
-    const cand = msg.payload && msg.payload.candidate;
-    if (!cand) return;
+  handleRoomMessage(msg) {
     if (this.role === 'host') {
-      const peer = this.peers.get(msg.src);
-      if (!peer || !peer.pc) return;
-      if (peer.pc.remoteDescription) {
-        await peer.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      } else {
-        peer._pendingCandidates.push(cand);
-      }
-    } else {
-      if (this.pc && this.pc.remoteDescription) {
-        await this.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      } else {
-        this._pendingCandidates.push(cand);
-      }
-    }
-  },
-
-  handleRelayMessage(srcPeerId, gameMsg) {
-    if (this.role === 'host') {
-      const peerEntry = this.ensureHostPeerEntry(srcPeerId);
+      if (msg.to && msg.to !== 'host' && msg.to !== 'all' && msg.to !== this.peerId) return;
+      const peerEntry = this.ensureHostPeerEntry(msg.from);
       if (!peerEntry) {
-        this.sendRelay(srcPeerId, { t: 'full' });
+        this._publishRoom({ from: this.peerId, to: msg.from, t: 'full' });
         return;
       }
-      const wasReady = peerEntry.relayReady && peerEntry._welcomed;
-      peerEntry.relayReady = true;
-      peerEntry.connected = true;
-      if (!wasReady) {
-        peerEntry._welcomed = true;
-        this.sendToPeer(peerEntry, {
-          t: 'welcome',
-          assignedTeam: peerEntry.team,
-          hostEmpire: this.game ? (this.game.selectedEmpireId || 'inca') : 'inca'
-        });
-      }
-      this.handleHostMessage(peerEntry, gameMsg);
-    } else if (this.role === 'guest') {
-      this.guestRelayReady = true;
-      if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
-      this.handleGuestMessage(gameMsg);
-    }
-  },
-
-  bindHostPeerDataChannel(peerEntry, dc) {
-    peerEntry.dc = dc;
-    const onDcOpen = () => {
-      peerEntry.connected = true;
-      if (!peerEntry._welcomed) {
-        peerEntry._welcomed = true;
-        this.sendToPeer(peerEntry, {
-          t: 'welcome',
-          assignedTeam: peerEntry.team,
-          hostEmpire: this.game ? (this.game.selectedEmpireId || 'inca') : 'inca'
-        });
-      }
-      this.syncLobbyToGuests();
-    };
-    dc.onopen = onDcOpen;
-    if (dc.readyState === 'open') onDcOpen();
-    dc.onclose = () => {
-      if (!peerEntry.relayReady) {
-        this.peers.delete(peerEntry.peerId);
-        this.syncLobbyToGuests();
-      }
-    };
-    dc.onmessage = (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      peerEntry.lastSeen = Date.now();
       this.handleHostMessage(peerEntry, msg);
-    };
-  },
-
-  bindGuestDataChannel(dc) {
-    this.dc = dc;
-    const onDcOpen = () => {
-      if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
-      const empId = this.game ? (this.game.selectedEmpireId || 'inca') : 'inca';
-      this.sendToChannel(dc, { t: 'hello', empireId: empId });
-      const startBtn = document.getElementById('btn-start-game');
-      this.setStatus('🟢 ¡Conectado a la sala! Esperando a que el anfitrión inicie...', 'ready');
-      if (startBtn) startBtn.textContent = '⏳ Esperando al Anfitrión...';
-      this.updateTopPill(true);
-    };
-    dc.onopen = onDcOpen;
-    if (dc.readyState === 'open') onDcOpen();
-
-    dc.onclose = () => {
-      if (!this.guestRelayReady) {
-        this.updateTopPill(false);
-        this.setStatus('🔴 Conexión cerrada.', 'error');
-      }
-    };
-
-    dc.onmessage = (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    } else if (this.role === 'guest') {
+      if (msg.to && msg.to !== 'all' && msg.to !== this.peerId) return;
       this.handleGuestMessage(msg);
-    };
+    }
   },
 
   handleHostMessage(peerEntry, msg) {
@@ -10870,6 +10737,11 @@ RTS.Online = {
     if (!game || !msg) return;
     if (msg.t === 'hello') {
       peerEntry.empireId = msg.empireId || 'aztec';
+      this.sendToPeer(peerEntry, {
+        t: 'welcome',
+        assignedTeam: peerEntry.team,
+        hostEmpire: game.selectedEmpireId || 'inca'
+      });
       this.syncLobbyToGuests();
       return;
     }
@@ -10887,7 +10759,8 @@ RTS.Online = {
     }
     if (msg.t === 'welcome') {
       this.myTeam = msg.assignedTeam || 'enemy1';
-      this.guestRelayReady = true;
+      this.guestJoined = true;
+      if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
       const startBtn = document.getElementById('btn-start-game');
       this.setStatus('🟢 ¡Conectado a la sala! Esperando a que el anfitrión inicie...', 'ready');
       if (startBtn) startBtn.textContent = '⏳ Esperando al Anfitrión...';
@@ -10895,6 +10768,8 @@ RTS.Online = {
       return;
     }
     if (msg.t === 'lobby') {
+      this.guestJoined = true;
+      if (this._connectTimeout) { clearTimeout(this._connectTimeout); this._connectTimeout = null; }
       this.lobbyPlayers = msg.players || [];
       this.renderLobbyList();
       const cnt = this.lobbyPlayers.length;
@@ -10902,6 +10777,7 @@ RTS.Online = {
       return;
     }
     if (msg.t === 'start') {
+      this.guestJoined = true;
       this.myTeam = msg.myTeam || this.myTeam || 'enemy1';
       this.startMatchAsGuest(game, msg);
       return;
