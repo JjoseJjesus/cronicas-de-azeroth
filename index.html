@@ -2184,10 +2184,10 @@ html, body {
   border-color: #f59e0b !important;
   background: linear-gradient(180deg, rgba(146, 64, 14, 0.6) 0%, rgba(69, 26, 3, 0.9) 100%) !important;
 }
-.cmd-icon { font-size: 0.92rem !important; line-height: 1 !important; }
+.cmd-icon { font-size: 0.9rem !important; line-height: 1 !important; }
 .cmd-name {
-  font-size: 0.47rem !important;
-  line-height: 1.05 !important;
+  font-size: 0.43rem !important;
+  line-height: 1.02 !important;
   color: #fef3c7 !important;
   max-width: 100% !important;
   overflow: hidden !important;
@@ -2195,12 +2195,13 @@ html, body {
   white-space: nowrap !important;
 }
 .cmd-cost {
-  font-size: 0.37rem !important;
-  line-height: 1 !important;
+  font-size: 0.33rem !important;
+  line-height: 1.04 !important;
   max-width: 100% !important;
   overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
+  text-align: center !important;
+  white-space: normal !important;
+  letter-spacing: -0.25px !important;
 }
 
 /* Full-screen Modal Overlay */
@@ -4114,36 +4115,47 @@ RTS.MapGenerator = {
     // Neutral Monster Camps (Creeps) flanking all roads on the expanded 5200x3600 battlefield!
     const creepCamps = [
       // Main Diagonal War Road Flanks (Lower-Left to Center)
-      { x: W * 0.20, y: H * 0.78, units: ['wolf', 'wolf', 'wolf'], label: 'Manada del Camino Sur' },
-      { x: W * 0.24, y: H * 0.66, units: ['wolf', 'gnoll', 'wolf'], label: 'Emboscada del Sendero' },
-      { x: W * 0.32, y: H * 0.70, units: ['gnoll', 'gnoll', 'wolf'], label: 'Saqueadores del Paso' },
-      { x: W * 0.36, y: H * 0.56, units: ['gnoll', 'gnoll', 'gnoll'], label: 'Cazadores del Bosque' },
-      { x: W * 0.43, y: H * 0.60, units: ['golem', 'gnoll'], label: 'Centinela del Valle' },
+      { x: W * 0.20, y: H * 0.78, units: ['gnoll', 'wolf', 'wolf', 'wolf'], label: 'Manada del Camino Sur' },
+      { x: W * 0.24, y: H * 0.66, units: ['gnoll', 'wolf', 'gnoll', 'wolf'], label: 'Emboscada del Sendero' },
+      { x: W * 0.32, y: H * 0.70, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Saqueadores del Paso' },
+      { x: W * 0.36, y: H * 0.56, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Cazadores del Bosque' },
+      { x: W * 0.43, y: H * 0.60, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Centinela del Valle' },
       // Main Diagonal War Road Flanks (Center to Upper-Right)
-      { x: W * 0.57, y: H * 0.40, units: ['golem', 'gnoll'], label: 'Centinela del Norte' },
-      { x: W * 0.64, y: H * 0.44, units: ['gnoll', 'gnoll', 'gnoll'], label: 'Jauría del Este' },
-      { x: W * 0.68, y: H * 0.30, units: ['gnoll', 'gnoll', 'wolf'], label: 'Asaltantes del Norte' },
-      { x: W * 0.76, y: H * 0.34, units: ['wolf', 'gnoll', 'wolf'], label: 'Patrulla Salvaje' },
-      { x: W * 0.80, y: H * 0.22, units: ['golem', 'wolf'], label: 'Guardia de Roca' },
+      { x: W * 0.57, y: H * 0.40, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Centinela del Norte' },
+      { x: W * 0.64, y: H * 0.44, units: ['golem', 'gnoll', 'gnoll', 'gnoll'], label: 'Jauría del Este' },
+      { x: W * 0.68, y: H * 0.30, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Asaltantes del Norte' },
+      { x: W * 0.76, y: H * 0.34, units: ['gnoll', 'wolf', 'gnoll', 'wolf'], label: 'Patrulla Salvaje' },
+      { x: W * 0.80, y: H * 0.22, units: ['golem', 'wolf', 'wolf', 'gnoll'], label: 'Guardia de Roca' },
       // West Vertical Road Flanks
-      { x: 460, y: H * 0.72, units: ['wolf', 'wolf', 'gnoll'], label: 'Guarida de Lobos' },
-      { x: 255, y: H * 0.52, units: ['gnoll', 'gnoll', 'wolf'], label: 'Guardianes de la Mina Oeste' },
-      { x: 470, y: H * 0.36, units: ['golem', 'gnoll'], label: 'Bastión Gnoll Noroeste' },
+      { x: 460, y: H * 0.72, units: ['gnoll', 'wolf', 'wolf', 'wolf'], label: 'Guarida de Lobos' },
+      { x: 255, y: H * 0.52, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Guardianes de la Mina Oeste' },
+      { x: 470, y: H * 0.36, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Bastión Gnoll Noroeste' },
       // North Horizontal Road Flanks
-      { x: W * 0.30, y: 420, units: ['wolf', 'gnoll', 'gnoll'], label: 'Merodeadores del Norte' },
-      { x: W * 0.42, y: 245, units: ['gnoll', 'gnoll', 'wolf'], label: 'Bandidos de la Ruta' },
-      { x: W * 0.68, y: 245, units: ['golem', 'gnoll'], label: 'Coloso de la Ruta Norte' },
+      { x: W * 0.30, y: 420, units: ['gnoll', 'wolf', 'gnoll', 'wolf'], label: 'Merodeadores del Norte' },
+      { x: W * 0.42, y: 245, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Bandidos de la Ruta' },
+      { x: W * 0.68, y: 245, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Coloso de la Ruta Norte' },
       // South Horizontal Road Flanks
-      { x: W * 0.30, y: H - 410, units: ['wolf', 'wolf', 'gnoll'], label: 'Fieras del Sur' },
-      { x: W * 0.50, y: H - 240, units: ['gnoll', 'gnoll', 'wolf'], label: 'Saquedores del Sur' },
-      { x: W * 0.68, y: H - 240, units: ['golem', 'gnoll'], label: 'Coloso de la Ruta Sur' },
+      { x: W * 0.30, y: H - 410, units: ['gnoll', 'wolf', 'wolf', 'wolf'], label: 'Fieras del Sur' },
+      { x: W * 0.50, y: H - 240, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Saqueadores del Sur' },
+      { x: W * 0.68, y: H - 240, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Coloso de la Ruta Sur' },
       // East Vertical Road Flanks
-      { x: W - 470, y: H * 0.66, units: ['golem', 'gnoll'], label: 'Bastión Gnoll Sureste' },
-      { x: W - 255, y: H * 0.48, units: ['gnoll', 'gnoll', 'wolf'], label: 'Guardianes de la Mina Este' },
-      { x: W - 460, y: H * 0.30, units: ['wolf', 'gnoll', 'gnoll'], label: 'Acechadores Orientales' },
+      { x: W - 470, y: H * 0.66, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Bastión Gnoll Sureste' },
+      { x: W - 255, y: H * 0.48, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Guardianes de la Mina Este' },
+      { x: W - 460, y: H * 0.30, units: ['gnoll', 'wolf', 'gnoll', 'wolf'], label: 'Acechadores Orientales' },
       // Mid-South & Boss Center Gold Mine Guards
-      { x: W * 0.50, y: H * 0.74, units: ['golem', 'wolf', 'gnoll'], label: 'Guardián del Tesoro Sur' },
-      { x: W * 0.5 + 75, y: H * 0.5 - 65, units: ['golem', 'gnoll', 'gnoll'], label: 'Guardián Supremo del Centro' }
+      { x: W * 0.50, y: H * 0.74, units: ['golem', 'wolf', 'gnoll', 'gnoll'], label: 'Guardián del Tesoro Sur' },
+      { x: W * 0.5 + 75, y: H * 0.5 - 65, units: ['golem', 'gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Guardián Supremo del Centro' },
+      // Extra Wild Camps across forests, corners, and mid-map
+      { x: W * 0.16, y: H * 0.40, units: ['gnoll', 'wolf', 'wolf', 'wolf'], label: 'Manada del Bosque Oeste' },
+      { x: W * 0.22, y: H * 0.22, units: ['golem', 'gnoll', 'wolf', 'wolf'], label: 'Titán de las Ruinas' },
+      { x: W * 0.50, y: H * 0.26, units: ['golem', 'gnoll', 'gnoll', 'wolf'], label: 'Guardián del Norte Central' },
+      { x: W * 0.84, y: H * 0.60, units: ['gnoll', 'wolf', 'gnoll', 'wolf'], label: 'Manada del Bosque Este' },
+      { x: W * 0.78, y: H * 0.78, units: ['golem', 'gnoll', 'wolf', 'wolf'], label: 'Bestias del Sureste' },
+      { x: W * 0.38, y: H * 0.42, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Merodeadores del Valle' },
+      { x: W * 0.62, y: H * 0.58, units: ['gnoll', 'gnoll', 'wolf', 'wolf'], label: 'Cazadores del Valle' },
+      { x: W * 0.46, y: H * 0.52, units: ['golem', 'gnoll', 'wolf', 'wolf'], label: 'Vanguardia del Centro' },
+      { x: W * 0.54, y: H * 0.48, units: ['golem', 'gnoll', 'wolf', 'wolf'], label: 'Escolta del Centro' },
+      { x: W * 0.35, y: H * 0.84, units: ['gnoll', 'wolf', 'wolf', 'wolf'], label: 'Rastreadores del Sur' }
     ];
 
     return {
@@ -4933,7 +4945,7 @@ RTS.Renderer = {
         ctx.fillStyle = palette.primary;
         ctx.fillRect(b.x + half - 22, b.y - half + 7, 15, 7);
 
-        if (b.constructed) {
+        if (b.constructed || (b.buildProgress || 0) >= 0.5) {
           // 1) Big Animated Spotted Cow (roaming right/center pasture)
           const cowX = b.x + 12 + Math.sin(tAnim * 0.9) * 11;
           const cowY = b.y + 10 + Math.cos(tAnim * 0.65) * 7;
@@ -4941,6 +4953,11 @@ RTS.Renderer = {
           const cowBob = Math.abs(Math.sin(tAnim * 4.5)) * -1.8;
           ctx.save();
           ctx.translate(cowX, cowY + cowBob);
+          ctx.scale(1.16, 1.16);
+          ctx.fillStyle = 'rgba(0,0,0,0.26)';
+          ctx.beginPath();
+          ctx.ellipse(0, 7, 10, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
           // Legs
           ctx.fillStyle = '#1f2937';
           ctx.fillRect(-6, 4, 2.6, 5);
@@ -4984,6 +5001,11 @@ RTS.Renderer = {
           const sh1Bob = Math.abs(Math.sin(tAnim * 5.2)) * -1.6;
           ctx.save();
           ctx.translate(sh1X, sh1Y + sh1Bob);
+          ctx.scale(1.15, 1.15);
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          ctx.beginPath();
+          ctx.ellipse(0, 6, 7.5, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
           ctx.fillStyle = '#1c1917';
           ctx.fillRect(-4, 3.5, 2, 4);
           ctx.fillRect(2, 3.5, 2, 4);
@@ -5009,6 +5031,11 @@ RTS.Renderer = {
           const sh2Dir = Math.cos(tAnim * 0.85 + 2.1) >= 0 ? 1 : -1;
           ctx.save();
           ctx.translate(sh2X, sh2Y + Math.abs(Math.sin(tAnim * 4.8 + 1)) * -1.5);
+          ctx.scale(1.12, 1.12);
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          ctx.beginPath();
+          ctx.ellipse(0, 5.5, 7, 2.8, 0, 0, Math.PI * 2);
+          ctx.fill();
           ctx.fillStyle = '#1c1917';
           ctx.fillRect(-3.5, 3, 2, 3.8);
           ctx.fillRect(1.5, 3, 2, 3.8);
@@ -5032,6 +5059,11 @@ RTS.Renderer = {
           const pigDir = Math.cos(tAnim * 1.3 + 4.0) >= 0 ? 1 : -1;
           ctx.save();
           ctx.translate(pigX, pigY + Math.abs(Math.sin(tAnim * 6.0)) * -1.4);
+          ctx.scale(1.15, 1.15);
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          ctx.beginPath();
+          ctx.ellipse(0, 5, 7, 2.8, 0, 0, Math.PI * 2);
+          ctx.fill();
           ctx.fillStyle = '#f472b6';
           ctx.strokeStyle = '#9d174d';
           ctx.lineWidth = 1.1;
@@ -5046,6 +5078,52 @@ RTS.Renderer = {
           ctx.fill();
           ctx.stroke();
           ctx.restore();
+
+          // 5) Two Animated Pecking Chickens (white & golden-brown hens)
+          const hens = [
+            { ox: 2, oy: 20, phase: 0.4, body: '#ffffff', wing: '#e5e7eb' },
+            { ox: -22, oy: -4, phase: 2.3, body: '#f59e0b', wing: '#b45309' }
+          ];
+          for (const h of hens) {
+            const hx = b.x + h.ox + Math.sin(tAnim * 1.8 + h.phase) * 5;
+            const hy = b.y + h.oy + Math.cos(tAnim * 1.5 + h.phase) * 3.5;
+            const hDir = Math.cos(tAnim * 1.8 + h.phase) >= 0 ? 1 : -1;
+            const peck = Math.max(0, Math.sin(tAnim * 7.5 + h.phase)) * 1.8;
+            ctx.save();
+            ctx.translate(hx, hy);
+            ctx.fillStyle = 'rgba(0,0,0,0.2)';
+            ctx.beginPath();
+            ctx.ellipse(0, 3.5, 4.5, 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = h.body;
+            ctx.strokeStyle = '#451a03';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 4.4, 3.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = h.wing;
+            ctx.beginPath();
+            ctx.ellipse(-hDir * 1, 0, 2.2, 1.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Head + red comb + orange beak
+            ctx.fillStyle = h.body;
+            ctx.beginPath();
+            ctx.arc(hDir * 3.8, -1.8 + peck, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(hDir * 3.6, -4.1 + peck, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(hDir * 5.8, -2.0 + peck);
+            ctx.lineTo(hDir * 8.0, -1.3 + peck);
+            ctx.lineTo(hDir * 5.8, -0.5 + peck);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
         }
       } else if (b.type === 'tower') {
         ctx.fillStyle = '#847c73';
@@ -5756,8 +5834,20 @@ RTS.Renderer = {
         this.drawBar(ctx, u.x - bw * 0.5, u.y - u.radius - 10, bw, 4.5, u.hp / u.maxHp, barColor);
       }
 
-      // Golden Level Badge for leveled-up combat units!
-      if (u.level > 1) {
+      // Monster Group Leader aura ring & Golden Level/Leader Badge
+      const isNeutralLeader = u.team === RTS.CONFIG.TEAMS.NEUTRAL && (u.isLeader || u.level >= 3);
+      if (isNeutralLeader) {
+        const pulse = 0.55 + Math.sin(performance.now() * 0.006 + (u.id || 1)) * 0.25;
+        ctx.strokeStyle = `rgba(250, 204, 21, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(u.x, u.y + u.radius * 0.45, u.radius + 7, (u.radius + 7) * 0.55, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('👑 Líder', u.x, u.y - u.radius - 13);
+      } else if (u.level > 1) {
         ctx.fillStyle = '#fde047';
         ctx.font = 'bold 10px Inter, sans-serif';
         ctx.textAlign = 'center';
@@ -6248,8 +6338,10 @@ RTS.Renderer = {
 
     for (const u of game.units) {
       if (u.team === RTS.CONFIG.TEAMS.NEUTRAL) {
-        mctx.fillStyle = '#f59e0b';
-        mctx.fillRect(u.x * sx - 2, u.y * sy - 2, 4, 4);
+        const isLdr = u.isLeader || u.level >= 3;
+        mctx.fillStyle = isLdr ? '#fde047' : '#f59e0b';
+        const sz = isLdr ? 5 : 4;
+        mctx.fillRect(u.x * sx - sz * 0.5, u.y * sy - sz * 0.5, sz, sz);
       } else {
         mctx.fillStyle = u.team === RTS.CONFIG.TEAMS.PLAYER ? '#93c5fd' : '#fca5a5';
         mctx.fillRect(u.x * sx - 1.5, u.y * sy - 1.5, 3, 3);
@@ -6651,15 +6743,29 @@ RTS.Game = {
       }
     }
 
-    // --- Spawn Neutral Monster Camps along paths ---
+    // --- Spawn Neutral Monster Camps along paths (first unit in each group is the Leader) ---
     for (const camp of this.map.creepCamps) {
+      const followers = Math.max(1, camp.units.length - 1);
       camp.units.forEach((uType, idx) => {
-        const angle = (idx / camp.units.length) * Math.PI * 2;
-        const ox = camp.units.length > 1 ? Math.cos(angle) * 26 : 0;
-        const oy = camp.units.length > 1 ? Math.sin(angle) * 26 : 0;
+        const isLeader = idx === 0;
+        const angle = isLeader ? 0 : ((idx - 1) / followers) * Math.PI * 2;
+        const ox = isLeader ? 0 : Math.cos(angle) * 32;
+        const oy = isLeader ? 0 : Math.sin(angle) * 32;
         const creep = RTS.createUnit(uType, RTS.CONFIG.TEAMS.NEUTRAL, camp.x + ox, camp.y + oy);
         creep.homeX = camp.x + ox;
         creep.homeY = camp.y + oy;
+        if (isLeader) {
+          const uDef = RTS.CONFIG.UNITS[uType] || {};
+          creep.isLeader = true;
+          creep.level = 3;
+          creep.maxHp = Math.round(creep.maxHp * 1.65);
+          creep.hp = creep.maxHp;
+          creep.damage = Math.round(creep.damage * 1.45);
+          creep.radius = Math.round(creep.radius * 1.25);
+          creep.xpReward = Math.round((uDef.xpReward || 50) * 1.8);
+          creep.goldBounty = Math.round((uDef.goldBounty || 40) * 1.8);
+          creep.meatBounty = 15;
+        }
         this.units.push(creep);
       });
     }
@@ -7286,11 +7392,12 @@ RTS.Game = {
       // Grant XP & Bounty to the killer's team
       const killerTeam = d.lastAttackerTeam;
       if (killerTeam === RTS.CONFIG.TEAMS.PLAYER || RTS.isEnemyTeam(killerTeam)) {
-        if (def.goldBounty) {
-          this.resources[killerTeam].gold += def.goldBounty;
+        const gBounty = d.goldBounty || def.goldBounty || 0;
+        if (gBounty) {
+          this.resources[killerTeam].gold += gBounty;
           if (killerTeam === RTS.CONFIG.TEAMS.PLAYER) {
-            this.stats.goldGathered += def.goldBounty;
-            this.addFloatingText(d.x, d.y - 14, `+${def.goldBounty}🪙`, '#facc15');
+            this.stats.goldGathered += gBounty;
+            this.addFloatingText(d.x, d.y - 14, `+${gBounty}🪙`, '#facc15');
             RTS.Audio.playGold();
           }
         }
@@ -7301,11 +7408,18 @@ RTS.Game = {
             this.addFloatingText(d.x, d.y - 30, `+${def.woodBounty}🪵`, '#86efac');
           }
         }
-        if (def.xpReward) {
+        if (d.meatBounty) {
+          this.resources[killerTeam].meat = (this.resources[killerTeam].meat || 0) + d.meatBounty;
+          if (killerTeam === RTS.CONFIG.TEAMS.PLAYER) {
+            this.addFloatingText(d.x, d.y - 44, `+${d.meatBounty}🍖`, '#fca5a5');
+          }
+        }
+        const xpRew = d.xpReward || def.xpReward || 0;
+        if (xpRew) {
           // Share XP with all allied combat units near the kill
           for (const ally of this.units) {
             if (ally.team === killerTeam && ally.hp > 0 && RTS.dist(ally, d) <= 260) {
-              this.grantUnitXP(ally, def.xpReward);
+              this.grantUnitXP(ally, xpRew);
             }
           }
         }
@@ -9519,7 +9633,11 @@ RTS.Game = {
         const row = document.createElement('div');
         row.className = 'roster-row';
 
-        const costStr = `${def.costGold}🪙${def.costWood ? ` ${def.costWood}🌲` : ''}`;
+        const costParts = [];
+        if (def.costGold) costParts.push(`${def.costGold}🪙`);
+        if (def.costWood) costParts.push(`${def.costWood}🪵`);
+        if (def.costMeat) costParts.push(`${def.costMeat}🍖`);
+        const costStr = costParts.join(' ');
         let subText = costStr;
         if (!hasTrainer) subText = `🔒 Instala ${bCfg ? bCfg.name : reqBType}`;
         else if (needTier) subText = `🔒 Req. Ayto Nv.${def.reqTier}`;
@@ -9819,17 +9937,22 @@ RTS.Game = {
           for (const uType of def.trains) {
             const uDef = RTS.CONFIG.UNITS[uType];
             const locked = tier < (uDef.reqTier || 1);
-            const totalGold = uDef.costGold * squadCount;
-            const totalWood = uDef.costWood * squadCount;
+            const totalGold = (uDef.costGold || 0) * squadCount;
+            const totalWood = (uDef.costWood || 0) * squadCount;
+            const totalMeat = (uDef.costMeat || 0) * squadCount;
             const totalPop = uDef.pop * squadCount;
-            const canAfford = !locked && !b.upgradingToTier && b.queue.length < 12 && bank.gold >= totalGold && bank.wood >= totalWood && (pop.used + totalPop <= pop.cap);
+            const canAfford = !locked && !b.upgradingToTier && b.queue.length < 12 && bank.gold >= totalGold && bank.wood >= totalWood && (bank.meat || 0) >= totalMeat && (pop.used + totalPop <= pop.cap);
+            const uCostParts = [];
+            if (totalGold) uCostParts.push(`${totalGold}🪙`);
+            if (totalWood) uCostParts.push(`${totalWood}🪵`);
+            if (totalMeat) uCostParts.push(`${totalMeat}🍖`);
             buttons.push({
               hotkey: uDef.hotkey,
               icon: uDef.icon,
               name: squadCount > 1 ? `${uDef.name} ×${squadCount}` : uDef.name,
-              cost: locked ? `🔒 Nv.${uDef.reqTier}` : `${squadCount > 1 ? '×' + squadCount + ' ' : ''}${totalGold}🪙`,
+              cost: locked ? `🔒 Nv.${uDef.reqTier}` : uCostParts.join(' '),
               disabled: !canAfford,
-              title: squadCount > 1 ? `Entrena ${squadCount}× ${uDef.name} (${totalGold}🪙 ${totalWood}🪵)` : uDef.desc,
+              title: squadCount > 1 ? `Entrena ${squadCount}× ${uDef.name} (${uCostParts.join(' ')})` : `${uDef.desc} (${uCostParts.join(' ')})`,
               onClick: () => { this.tryTrainUnit(b, uType, squadCount); this.updateHUD(); }
             });
           }
